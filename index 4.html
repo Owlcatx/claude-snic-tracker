@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Dark Blue Route SNIC Tracker</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0b1118">
+<link rel="manifest" href="manifest.json">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;background:#0b1118;color:#e8eef5;font:16px/1.3 -apple-system,system-ui,"Segoe UI",Roboto,sans-serif;overflow:hidden}
+#app{height:100dvh;display:flex;flex-direction:column;padding-top:env(safe-area-inset-top)}
+header{padding:10px 16px 12px;background:#101a24}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px}
+h1{font-size:15px;letter-spacing:.08em;text-transform:uppercase}
+#pill{font-size:12px;letter-spacing:.08em;border:1.5px solid #4b6177;border-radius:99px;padding:4px 11px;white-space:nowrap}
+#pill.on{border-color:#2fd27a;color:#2fd27a}#pill.warn{border-color:#ffb020;color:#ffb020}#pill.bad{border-color:#ff5a5a;color:#ff5a5a}
+.big{display:flex;align-items:baseline;gap:12px;margin:6px 0 8px}
+#pct{font-size:52px;font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
+#left{color:#8fa3b8;font-size:14px;letter-spacing:.06em;text-transform:uppercase}
+#bar{height:12px;border-radius:9px;background:#2a3a4a;overflow:hidden;position:relative}
+#b1{position:absolute;inset:0 auto 0 0;background:#2fd27a;width:0;transition:width .4s}
+#b3{position:absolute;inset:0 auto 0 0;background:#9b4dff;width:0;transition:width .4s}
+#b2{position:absolute;inset:0 auto 0 0;background:#a66bff;width:0;transition:width .4s}
+.sub{display:flex;justify-content:space-between;color:#a9b8c8;font-size:14px;margin-top:6px}
+#map{flex:1;min-height:0;background:#0b1118}
+footer{padding:10px 14px calc(10px + env(safe-area-inset-bottom));background:#0b1118}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:14px;color:#c4d0dc;margin-bottom:3px}
+.legend i.solid{background:#c4d0dc}.legend i.dash{background:repeating-linear-gradient(90deg,#c4d0dc 0 5px,transparent 5px 9px)}
+.legend i{display:inline-block;width:18px;height:6px;border-radius:3px;margin-right:6px;vertical-align:middle}
+#status{color:#8fa3b8;font-size:14px;margin-bottom:10px}
+.btns{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+button{font:inherit;font-weight:700;color:#fff;background:#2a3d50;border:0;border-radius:14px;min-height:56px}
+button:active{filter:brightness(1.3)}
+#go{background:#1c5fd0}#go:disabled{background:#16304f;color:#6b819a}
+.small{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+.small button{min-height:42px;font-size:13px;font-weight:600;background:#17222e;color:#b9c7d6}
+.small button.act{background:#1c5fd0;color:#fff}
+.me svg{width:34px;height:34px;overflow:visible}.arr{transition:transform .3s}
+.leaflet-tile-pane{filter:saturate(.55) brightness(1.04)}
+.leaflet-control-attribution{font-size:9px!important;opacity:.7}
+</style>
+</head>
+<body>
+<div id="app">
+<header>
+  <div class="row"><h1>Dark Blue Route · SNIC</h1><div id="pill">GPS OFF</div></div>
+  <div class="big"><div id="pct">0%</div><div id="left">first-pass coverage</div></div>
+  <div id="bar"><div id="b1"></div><div id="b2"></div><div id="b3"></div></div>
+  <div class="sub"><span id="s1">P1 0% · P2 0%</span><span id="s2"></span></div>
+</header>
+<div id="map"></div>
+<footer>
+  <div class="legend"><span><i style="background:#e5322d"></i>To do</span><span><i style="background:#1fb85a"></i>1st pass</span><span><i style="background:#2f6bff"></i>2nd</span><span><i style="background:#9b4dff"></i>3+</span></div>
+  <div class="legend"><span><i class="solid"></i>Priority 1</span><span><i class="dash"></i>Priority 2</span></div>
+  <div id="status">Waiting for GPS</div>
+  <div class="btns"><button id="go">Start GPS</button><button id="pause">Pause</button></div>
+  <div class="small">
+    <button id="follow" class="act">Follow</button><button id="reset">Reset</button>
+  </div>
+</footer>
+</div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+// ---------- Route data (from Dark_Blue_Route.kmz): [priority, [[lon,lat],...]] ----------
+const LINES = [[1,[[-114.129295,51.00873],[-114.10934,51.008757],[-114.109255,51.023043],[-114.109469,51.023556],[-114.109448,51.03048]]],[1,[[-114.109448,51.03048],[-114.094754,51.03044]]],[1,[[-114.094732,51.037821],[-114.094754,51.030035],[-114.09466,51.020118],[-114.09172,51.020125],[-114.091484,51.019929],[-114.090958,51.019234],[-114.090701,51.019011],[-114.089606,51.01839],[-114.088834,51.018248],[-114.088222,51.018323],[-114.086484,51.018876],[-114.08348,51.019281],[-114.082998,51.019288],[-114.082075,51.019207],[-114.077815,51.01922]]],[1,[[-114.083272,50.994515],[-114.083186,50.999849],[-114.082457,51.001091],[-114.081384,51.001929],[-114.081384,51.011312],[-114.079753,51.012797],[-114.078423,51.016604],[-114.077865,51.016861],[-114.077886,51.017185],[-114.078487,51.017225],[-114.078744,51.016901],[-114.078637,51.016699],[-114.078315,51.016807],[-114.077865,51.01813],[-114.077907,51.02338],[-114.078744,51.024986],[-114.078809,51.026471],[-114.078101,51.027483],[-114.075697,51.028806],[-114.072779,51.029723],[-114.06911,51.029656],[-114.068488,51.03786]]],[1,[[-114.071545,51.03784],[-114.071523,51.029622]]],[1,[[-114.074291,51.03784],[-114.074184,51.037341],[-114.074184,51.03332],[-114.07412,51.032861],[-114.073304,51.031768],[-114.073261,51.029582]]],[1,[[-114.059737,51.030503],[-114.06228,51.03051],[-114.064254,51.030355],[-114.071528,51.030591],[-114.073288,51.030591]]],[1,[[-114.071523,51.029622],[-114.071498,51.027044],[-114.070726,51.0251],[-114.069782,51.024642],[-114.068709,51.024426],[-114.067378,51.024291],[-114.065833,51.022914],[-114.064117,51.022617],[-114.060898,51.02151]]],[2,[[-114.081808,51.037806],[-114.081808,51.036187],[-114.081808,51.035499],[-114.082012,51.035148],[-114.082473,51.034629],[-114.082613,51.034298],[-114.082927,51.033772],[-114.083367,51.033303],[-114.083576,51.032955],[-114.08364,51.032652],[-114.083608,51.029676],[-114.083404,51.029501],[-114.083254,51.029352],[-114.083479,51.029244],[-114.083694,51.029312],[-114.083694,51.02946],[-114.083544,51.029548],[-114.083308,51.029548],[-114.083308,51.029238],[-114.083136,51.029164],[-114.083128,51.027224],[-114.083472,51.027035],[-114.08315,51.026468],[-114.082656,51.026414],[-114.078807,51.026441]]],[2,[[-114.083472,51.027035],[-114.084292,51.027229],[-114.084786,51.027121],[-114.085859,51.025583],[-114.086631,51.025407],[-114.09088,51.026204],[-114.092746,51.026676],[-114.093712,51.027081],[-114.09442,51.027661],[-114.094656,51.027661]]],[2,[[-114.084348,51.036052],[-114.084219,51.035458],[-114.08452,51.034892],[-114.084477,51.034379]]],[2,[[-114.087105,51.037807],[-114.087127,51.035081],[-114.086912,51.034758],[-114.085925,51.034312],[-114.085839,51.033975],[-114.085815,51.030102],[-114.086073,51.029536],[-114.086298,51.029266],[-114.086577,51.029259],[-114.086641,51.029448],[-114.086352,51.029522],[-114.08618,51.029387],[-114.086716,51.028942],[-114.087693,51.028092],[-114.088036,51.027336],[-114.087854,51.026128],[-114.087939,51.025365],[-114.088079,51.025163],[-114.088229,51.02438],[-114.088218,51.023246],[-114.087961,51.02328],[-114.087972,51.021634]]],[2,[[-114.075059,51.031504],[-114.07433,51.031031],[-114.074201,51.030593],[-114.073288,51.030591]]],[2,[[-114.074201,51.030593],[-114.07433,51.030201],[-114.074705,51.030033],[-114.075317,51.030147],[-114.075875,51.030633],[-114.076497,51.031355],[-114.07699,51.031645],[-114.077355,51.031746],[-114.077752,51.031639],[-114.078074,51.031382],[-114.078267,51.031294],[-114.078149,51.031672],[-114.077838,51.031591]]],[2,[[-114.078149,51.031672],[-114.078074,51.032549],[-114.078267,51.033265],[-114.07802,51.033548],[-114.077763,51.033818],[-114.077778,51.035184]]],[2,[[-114.079384,51.035194],[-114.079363,51.034135],[-114.079577,51.033568],[-114.079674,51.033211],[-114.079556,51.032792],[-114.079384,51.032489],[-114.079374,51.031247]]],[2,[[-114.09006,51.036429],[-114.090045,51.03461],[-114.089891,51.03439],[-114.089519,51.03419],[-114.089223,51.033946],[-114.089266,51.032408],[-114.088987,51.032394],[-114.088987,51.029857],[-114.088987,51.029345],[-114.089416,51.027901],[-114.090188,51.027185],[-114.090489,51.02705],[-114.090167,51.026119],[-114.090424,51.025377],[-114.09051,51.024095],[-114.090875,51.024041],[-114.090854,51.021679]]],[2,[[-114.091543,51.036557],[-114.091565,51.034371],[-114.091264,51.033966],[-114.091136,51.033696],[-114.091178,51.032347]]],[2,[[-114.093067,51.036544],[-114.09311,51.032334]]],[2,[[-114.08906,51.029889],[-114.088696,51.029592],[-114.088964,51.029518],[-114.089221,51.029795],[-114.088942,51.029997]]],[2,[[-114.084517,51.027194],[-114.084592,51.027511],[-114.084678,51.02853],[-114.084979,51.029137],[-114.086041,51.029583]]],[2,[[-114.094688,51.024022],[-114.090875,51.024041],[-114.088187,51.024562]]],[2,[[-114.094561,51.021689],[-114.083575,51.021648]]],[2,[[-114.085099,51.021668],[-114.085109,51.020075],[-114.088028,51.020123]]],[2,[[-114.089266,51.032408],[-114.083568,51.032409]]],[2,[[-114.089897,51.034411],[-114.089489,51.034573]]],[2,[[-114.089637,51.034254],[-114.089615,51.034445],[-114.089489,51.034573]]],[2,[[-114.091328,51.034079],[-114.091156,51.034211],[-114.09143,51.03419]]]];
+
+// ---------- Tunable settings ----------
+const TILE = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'; // no key needed; swap for MapTiler/Stadia etc. if you want
+const CFG = {
+  chunk: 12,        // metres per trackable segment
+  radius: 14,       // base match distance (m); grows a little when GPS accuracy is poor
+  maxAcc: 35,       // ignore fixes worse than this (m) for crediting
+  angTol: 45,       // heading must be within this many degrees of the segment (either direction)
+  minMove: 6,       // metres moved before a new heading is computed
+  reentry: 90000    // ms away from a segment before driving it again counts as a new pass
+};
+const KEY = 'snic-darkblue-v1';
+
+// ---------- Geometry helpers (local metres) ----------
+const lat0 = LINES[0][1][0][1], lon0 = LINES[0][1][0][0];
+const KY = 110574, KX = 111320 * Math.cos(lat0 * Math.PI / 180);
+const toXY = (lat, lon) => [(lon - lon0) * KX, (lat - lat0) * KY];
+const dist = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
+const brg = (a, b) => (Math.atan2(b[0] - a[0], b[1] - a[1]) * 180 / Math.PI + 360) % 360;
+function dseg(p, a, b) {
+  const dx = b[0] - a[0], dy = b[1] - a[1];
+  let t = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy);
+  t = Math.max(0, Math.min(1, t));
+  return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy);
+}
+
+// ---------- Split lines into chunks ----------
+const C = []; let TOTAL = 0; const T = { 1: 0, 2: 0 };
+LINES.forEach(([pr, pts], li) => {
+  for (let i = 0; i < pts.length - 1; i++) {
+    const A = toXY(pts[i][1], pts[i][0]), B = toXY(pts[i + 1][1], pts[i + 1][0]);
+    const len = dist(A, B); if (len < 0.5) continue;
+    const n = Math.max(1, Math.round(len / CFG.chunk));
+    for (let k = 0; k < n; k++) {
+      const f0 = k / n, f1 = (k + 1) / n, P = pts[i], Q = pts[i + 1];
+      const pt = f => [P[1] + (Q[1] - P[1]) * f, P[0] + (Q[0] - P[0]) * f];
+      const g0 = pr === 2 ? f0 + .2 / n : f0, g1 = pr === 2 ? f0 + .8 / n : f1;   // priority 2 draws only the middle 60% of each chunk = dashes
+      const a = [A[0] + (B[0] - A[0]) * f0, A[1] + (B[1] - A[1]) * f0];
+      const b = [A[0] + (B[0] - A[0]) * f1, A[1] + (B[1] - A[1]) * f1];
+      C.push({ a, b, li, pr, len: len / n, h: brg(a, b), p: 0, t: 0, ll: [pt(g0), pt(g1)] });
+      TOTAL += len / n; T[pr] += len / n;
+    }
+  }
+});
+
+// ---------- Map ----------
+const map = L.map('map', { preferCanvas: true, zoomControl: false, attributionControl: true });
+L.control.zoom({ position: 'topright' }).addTo(map);
+L.tileLayer(TILE, { maxZoom: 19, attribution: '© OpenStreetMap contributors' }).addTo(map);
+const all = LINES.flatMap(l => l[1]).map(q => [q[1], q[0]]);
+map.fitBounds(L.latLngBounds(all), { padding: [20, 20] });
+const COL = ['#e5322d', '#1fb85a', '#2f6bff', '#9b4dff'];   // to do, 1st, 2nd, 3+
+const style = c => ({ color: COL[Math.min(c.p, 3)], weight: c.p ? 7 : 5, opacity: c.p ? 1 : .9 });
+C.forEach(c => { c.pl = L.polyline(c.ll, { ...style(c), lineCap: c.pr === 2 ? 'butt' : 'round' }).addTo(map); });
+const restyle = c => c.pl.setStyle(style(c));
+
+const accCircle = L.circle([0, 0], { radius: 0, color: '#2f7bff', weight: 1, fillOpacity: .12, interactive: false });
+const me = L.marker([0, 0], { zIndexOffset: 1000, interactive: false, icon: L.divIcon({ className: 'me', iconSize: [34, 34], iconAnchor: [17, 17],
+  html: '<div class="arr"><svg viewBox="-17 -17 34 34"><path d="M0-16 8-4H-8Z" fill="#fff"/><circle r="9" fill="#2f7bff" stroke="#fff" stroke-width="3"/></svg></div>' }) });
+let meOn = false, follow = true, heading = 0;
+map.on('dragstart', () => setFollow(false));
+
+// ---------- UI ----------
+const $ = id => document.getElementById(id);
+function pill(t, cls) { $('pill').textContent = t; $('pill').className = cls || ''; }
+function setFollow(v) { follow = v; $('follow').classList.toggle('act', v); }
+function updateUI() {
+  let a = 0, b = 0, d = 0, a1 = 0, a2 = 0;
+  for (const c of C) { if (c.p >= 1) { a += c.len; if (c.pr === 1) a1 += c.len; else a2 += c.len; } if (c.p >= 2) b += c.len; if (c.p >= 3) d += c.len; }
+  const r = x => (x > 0 && x < 1) ? '<1' : Math.round(x), pc = (x, y) => y ? x / y * 100 : 0;
+  $('pct').textContent = r(pc(a, TOTAL)) + '%';
+  $('s1').textContent = 'P1 ' + r(pc(a1, T[1])) + '% · P2 ' + r(pc(a2, T[2])) + '%';
+  $('s2').textContent = ((TOTAL - a) / 1000).toFixed(1) + ' km left';
+  $('b1').style.width = pc(a, TOTAL) + '%'; $('b2').style.width = pc(b, TOTAL) + '%'; $('b3').style.width = pc(d, TOTAL) + '%';
+}
+
+// ---------- Matching ----------
+let prev = null, lastLine = -1, prevActive = new Set(), curActive = new Set(), dirty = new Set();
+function mark(c, t) {
+  if (c.p === 0 || (!prevActive.has(c) && t - c.t > CFG.reentry)) c.p++;
+  c.t = t; curActive.add(c); dirty.add(c);
+}
+function credit(p, h, R, t) {
+  const hits = [], best = {};
+  for (const c of C) {
+    const d = dseg(p, c.a, c.b); if (d > R) continue;
+    const df = Math.abs(((h - c.h + 540) % 360) - 180);
+    if (df > CFG.angTol && df < 180 - CFG.angTol) continue;       // wrong direction: likely a cross street
+    hits.push([c, d]); if (!(c.li in best) || d < best[c.li]) best[c.li] = d;
+  }
+  if (!hits.length) return false;
+  let li = +Object.keys(best).sort((x, y) => best[x] - best[y])[0];
+  if (lastLine in best && best[lastLine] <= best[li] + 4) li = lastLine; // stay on the street we were on
+  lastLine = li;
+  for (const [c] of hits) if (c.li === li) mark(c, t);
+  return true;
+}
+let paused = false;
+function feed(f) {
+  const p = toXY(f.lat, f.lon), ll = [f.lat, f.lon];
+  accCircle.setLatLng(ll).setRadius(f.acc || 0); me.setLatLng(ll);
+  if (!meOn) { accCircle.addTo(map); me.addTo(map); meOn = true; }
+  if (follow) map.panTo(ll, { animate: true, duration: .5 });
+  const accTxt = 'GPS ±' + Math.round(f.acc || 0) + ' m';
+  if (paused) { $('status').textContent = accTxt + ' · Paused (not counting)'; return; }
+  if (f.acc > CFG.maxAcc) { $('status').textContent = accTxt + ' · Signal too weak'; return; }
+  if (!prev) { prev = { p }; return; }
+  const d = dist(prev.p, p); if (d < CFG.minMove) return;          // stopped: keep last heading, no credit
+  const h = brg(prev.p, p); heading = h;
+  me.getElement().querySelector('.arr').style.transform = 'rotate(' + h + 'deg)';
+  const R = Math.min(24, CFG.radius + Math.max(0, f.acc - 8) * .5);
+  curActive = new Set(); let hit = false;
+  if (d <= 150) {                                                  // fill gaps between fixes every ~4 m
+    const n = Math.ceil(d / 4);
+    for (let i = 1; i <= n; i++) {
+      const q = [prev.p[0] + (p[0] - prev.p[0]) * i / n, prev.p[1] + (p[1] - prev.p[1]) * i / n];
+      hit = credit(q, h, R, f.t) || hit;
+    }
+  } else hit = credit(p, h, R, f.t);
+  prevActive = curActive; prev = { p };
+  dirty.forEach(restyle); dirty.clear(); updateUI();
+  $('status').textContent = accTxt + ' · ' + (hit ? 'On route' : 'Off route');
+}
+
+// ---------- GPS ----------
+let watch = null, wl = null;
+async function wake() { try { wl = await navigator.wakeLock.request('screen'); } catch (e) {} }
+document.addEventListener('visibilitychange', () => { if (!document.hidden && watch !== null) wake(); });
+function startGPS() {
+  if (watch !== null) return;
+  if (!navigator.geolocation) { pill('NO GPS', 'bad'); return; }
+  watch = navigator.geolocation.watchPosition(pos => {
+    if (!paused) pill('GPS ACTIVE', 'on');
+    feed({ lat: pos.coords.latitude, lon: pos.coords.longitude, acc: pos.coords.accuracy, t: pos.timestamp });
+  }, err => { pill('GPS ERROR', 'bad'); $('status').textContent = err.message; },
+  { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
+  $('go').disabled = true; pill('GPS…', 'warn'); wake();
+}
+$('go').onclick = startGPS;
+$('pause').onclick = () => {
+  paused = !paused; $('pause').textContent = paused ? 'Resume' : 'Pause';
+  prev = null; if (watch !== null) pill(paused ? 'PAUSED' : 'GPS ACTIVE', paused ? 'warn' : 'on');
+};
+$('follow').onclick = () => { setFollow(!follow); if (follow && meOn) map.panTo(me.getLatLng()); };
+
+// ---------- Save / load / export ----------
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify({ n: C.length, p: C.map(c => c.p), t: C.map(c => c.t) })); } catch (e) {}
+}
+try {
+  const d = JSON.parse(localStorage.getItem(KEY));
+  if (d && d.n === C.length) C.forEach((c, i) => { c.p = d.p[i] | 0; c.t = d.t[i] | 0; restyle(c); });
+} catch (e) {}
+setInterval(save, 5000); addEventListener('pagehide', save);
+$('reset').onclick = () => {
+  if (!confirm('Reset ALL progress for this route?')) return;
+  C.forEach(c => { c.p = 0; c.t = 0; restyle(c); }); prev = null; save(); updateUI();
+};
+updateUI();
+startGPS();   // auto-start; the phone will ask for location permission the first time
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+</script>
+</body>
+</html>
